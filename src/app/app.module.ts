@@ -55,6 +55,7 @@ import { TermsAndConditionsComponent } from './pages/terms-and-conditions/terms-
 import { PrivacyPolicyComponent } from './pages/privacy-policy/privacy-policy.component';
 import { AdminShippingComponent } from './features/admin/pages/admin-shipping/admin-shipping.component';
 import { OtpModalComponent } from './shared/otp-modal/otp-modal.component';
+import { ForgotPasswordComponent } from './pages/forgot-password/forgot-password.component';
 
 
 register();
@@ -108,6 +109,7 @@ register();
     PrivacyPolicyComponent,
     AdminShippingComponent,
     OtpModalComponent,
+    ForgotPasswordComponent,
 
   
   ],

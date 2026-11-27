@@ -35,6 +35,7 @@ import { FaqComponent } from './pages/faq/faq.component';
 import { TermsAndConditionsComponent } from './pages/terms-and-conditions/terms-and-conditions.component';
 import { PrivacyPolicyComponent } from './pages/privacy-policy/privacy-policy.component';
 import { AdminShippingComponent } from './features/admin/pages/admin-shipping/admin-shipping.component';
+import { ForgotPasswordComponent } from './pages/forgot-password/forgot-password.component';
 
 const routes: Routes = [
   {
@@ -69,6 +70,7 @@ const routes: Routes = [
 
       {path: 'terms-and-conditions', component: TermsAndConditionsComponent},
       {path: 'privacy-policy', component: PrivacyPolicyComponent},
+       {path: 'forgot-password', component: ForgotPasswordComponent},
 
       // CUSTOMER ACCOUNT
       {
@@ -116,6 +118,7 @@ const routes: Routes = [
             path: 'customer-support',
             component: CustomerSupportComponent,
           },
+         
         ],
       },
     ],

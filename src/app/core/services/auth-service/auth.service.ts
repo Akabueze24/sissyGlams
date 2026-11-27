@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { BehaviorSubject, map, Observable, Subject } from 'rxjs';
-import { tap, catchError, of } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, of } from 'rxjs';
+import { catchError, map, tap } from 'rxjs/operators';
 
 import { Login } from '../../models/auth-models/login.mdel';
 import { Register } from '../../models/auth-models/register.model';
@@ -93,7 +93,6 @@ export class AuthService {
       )
       .pipe(
         tap(() => {
-          // Intentionally NO persistSession here
           this.toastService.success(
             'Account created. Please verify your email with the code we sent.',
           );
@@ -113,40 +112,45 @@ export class AuthService {
   // Backend rejects unverified accounts (403)
   // ============================================================
 
-  login(loginData: Login): Observable<AuthResponse | { needsVerification: true; email: string } | null> {
-  const payload = {
-    email: loginData.email.trim().toLowerCase(),
-    password: loginData.password,
-  };
+  login(
+    loginData: Login,
+  ): Observable<
+    AuthResponse | { needsVerification: true; email: string } | null
+  > {
+    const payload = {
+      email: loginData.email.trim().toLowerCase(),
+      password: loginData.password,
+    };
 
-  return this.http
-    .post<AuthResponse>(`${environment.apiUrl}/auth/login`, payload)
-    .pipe(
-      tap((res) => {
-        this.persistSession(res.user, res.token);
-        this.toastService.success(`Welcome back, ${res.user.firstName}!`);
-      }),
-      catchError((err) => {
-        const body = err?.error;
-        if (
-          err?.status === 403 &&
-          body?.requiresEmailVerification === true &&
-          body?.email
-        ) {
-          // Do not toast as a hard failure — parent will open OTP
-          return of({
-            needsVerification: true as const,
-            email: String(body.email).toLowerCase(),
-          });
-        }
+    return this.http
+      .post<AuthResponse>(`${environment.apiUrl}/auth/login`, payload)
+      .pipe(
+        tap((res) => {
+          this.persistSession(res.user, res.token);
+          this.toastService.success(
+            `Welcome back, ${res.user.firstName}!`,
+          );
+        }),
+        catchError((err) => {
+          const body = err?.error;
 
-        const msg =
-          body?.message || 'Incorrect email or password.';
-        this.toastService.error(msg);
-        return of(null);
-      }),
-    );
-}
+          if (
+            err?.status === 403 &&
+            body?.requiresEmailVerification === true &&
+            body?.email
+          ) {
+            return of({
+              needsVerification: true as const,
+              email: String(body.email).toLowerCase(),
+            });
+          }
+
+          const msg = body?.message || 'Incorrect email or password.';
+          this.toastService.error(msg);
+          return of(null);
+        }),
+      );
+  }
 
   // ============================================================
   // EMAIL VERIFICATION (public — email + code)
@@ -207,22 +211,117 @@ export class AuthService {
   }
 
   // ============================================================
-  // LOGOUT
+  // FORGOT / RESET PASSWORD (public)
   // ============================================================
 
-  logout(): void {
+  forgotPassword(email: string): Observable<boolean> {
+    return this.http
+      .post<{ message?: string }>(
+        `${environment.apiUrl}/auth/forgot-password`,
+        { email: email.trim().toLowerCase() },
+      )
+      .pipe(
+        tap(() => {
+          this.toastService.success(
+            'If an account exists for that email, a reset code has been sent.',
+          );
+        }),
+        map(() => true),
+        catchError((err) => {
+          const msg =
+            err?.error?.message ||
+            'Could not send reset code. Please try again.';
+          this.toastService.error(msg);
+          return of(false);
+        }),
+      );
+  }
+
+  resetPassword(
+    email: string,
+    code: string,
+    newPassword: string,
+  ): Observable<boolean> {
+    return this.http
+      .post<{ message?: string }>(
+        `${environment.apiUrl}/auth/reset-password`,
+        {
+          email: email.trim().toLowerCase(),
+          code: String(code).trim(),
+          newPassword,
+        },
+      )
+      .pipe(
+        tap(() => {
+          this.toastService.success(
+            'Password updated. You can sign in now.',
+          );
+        }),
+        map(() => true),
+        catchError((err) => {
+          const msg =
+            err?.error?.message ||
+            'Could not reset password. Check the code and try again.';
+          this.toastService.error(msg);
+          return of(false);
+        }),
+      );
+  }
+
+  // ============================================================
+  // SESSION — logout / expiry
+  // ============================================================
+
+  /**
+   * Removes user + token from storage and memory.
+   * No toast — used by normal logout and session-expired handling.
+   */
+  clearSession(): void {
     localStorage.removeItem(this.CURRENT_USER_KEY);
     localStorage.removeItem(this.TOKEN_KEY);
     this.currentUserSubject.next(null);
+  }
+
+  /**
+   * User clicked Sign out.
+   */
+  logout(): void {
+    this.clearSession();
     this.toastService.success('You have been logged out successfully.');
+  }
+
+  /**
+   * API rejected the JWT (expired or invalid).
+   * Clears session once, notifies the user, opens login.
+   * Safe to call from the interceptor on multiple parallel 401s.
+   */
+  handleSessionExpired(redirectUrl: string = '/account'): void {
+    const hadSession =
+      !!localStorage.getItem(this.TOKEN_KEY) ||
+      this.currentUserSubject.value !== null;
+
+    this.clearSession();
+
+    if (hadSession) {
+      this.toastService.error(
+        'Your session has expired. Please sign in again.',
+      );
+      this.openAuthModal('login', redirectUrl);
+    }
   }
 
   // ============================================================
   // HELPERS
   // ============================================================
 
+  /**
+   * Logged in only if we have both a user object and a token.
+   * Guards use this; expired token is still cleared via interceptor 401.
+   */
   isAuthenticated(): boolean {
-    return this.currentUserSubject.value !== null;
+    return (
+      this.currentUserSubject.value !== null && !!this.getToken()
+    );
   }
 
   getCurrentUser(): User | null {
@@ -340,17 +439,21 @@ export class AuthService {
 
   private persistSession(user: User, token: string | null): void {
     localStorage.setItem(this.CURRENT_USER_KEY, JSON.stringify(user));
+
     if (token) {
       localStorage.setItem(this.TOKEN_KEY, token);
     }
+
     this.currentUserSubject.next(user);
   }
 
   private loadCurrentUser(): User | null {
     const raw = localStorage.getItem(this.CURRENT_USER_KEY);
+
     if (!raw) {
       return null;
     }
+
     try {
       return JSON.parse(raw) as User;
     } catch {
