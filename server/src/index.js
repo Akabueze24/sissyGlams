@@ -33,8 +33,10 @@ app.use('/api/wishlist', require('./routes/wishlist.routes'));
 
 app.use('/api/shipping', require('./routes/shippingRate.routes'));
 
+app.use('/api/upload', require('./routes/upload.routes'));
 
-app.use(notFound);
+
+app.use(notFound); 
 app.use(errorHandler)
 
 

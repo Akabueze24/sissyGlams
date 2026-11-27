@@ -9,7 +9,9 @@ const {
   saveShippingAddress,
   saveBillingAddress,
   verifyEmail,
-  resendEmailVerification
+  resendEmailVerification,
+  forgotPassword,
+  resetPassword
 } = require("../controllers/auth.controller");
 
 const { protect } = require("../middleware/authMiddleware");
@@ -30,6 +32,9 @@ router.post("/me/password/confirm", protect, confirmPasswordChange);
 router.get("/me/addresses", protect, getMyAddresses);
 router.put("/me/addresses/shipping", protect, saveShippingAddress);
 router.put("/me/addresses/billing", protect, saveBillingAddress);
+
+router.post("/forgot-password", forgotPassword);
+router.post("/reset-password", resetPassword);
 
 
 

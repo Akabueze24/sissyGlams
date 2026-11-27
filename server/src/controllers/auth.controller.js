@@ -512,6 +512,111 @@ const saveBillingAddress = asyncHandler(async (req, res) => {
   res.json(user.billingAddress);
 });
 
+// ============================================================
+// POST /api/auth/forgot-password  (PUBLIC)
+// Body: { email }
+// Always generic message (no email enumeration)
+// ============================================================
+
+const forgotPassword = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+
+  if (!email) {
+    res.status(400);
+    throw new Error("Please provide email");
+  }
+
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail });
+
+  const genericMessage =
+    "If an account exists for that email, a reset code has been sent.";
+
+  // Same response if missing or unverified — don't leak account state
+  if (!user || user.emailVerified !== true) {
+    return res.json({ message: genericMessage });
+  }
+
+  const code = generateSixDigitCode();
+  user.passwordResetCode = code;
+  user.passwordResetExpires = new Date(Date.now() + 15 * 60 * 1000);
+  user.passwordResetPurpose = "forgot";
+  await user.save({ validateBeforeSave: false });
+
+  try {
+    await sendEmail({
+      to: user.email,
+      subject: "Reset your password — Sissy Dream",
+      text: `Your password reset code is ${code}. It expires in 15 minutes. If you did not request this, ignore this email.`,
+      html: `<p>Your password reset code is <strong>${code}</strong>.</p>
+             <p>It expires in 15 minutes.</p>
+             <p>If you did not request this, you can ignore this email.</p>`,
+    });
+  } catch (err) {
+    console.error("forgotPassword sendEmail failed:", err.message);
+    // Code is already saved — user can still use it if email arrives later
+  }
+
+  res.json({ message: genericMessage });
+});
+
+// ============================================================
+// POST /api/auth/reset-password  (PUBLIC)
+// Body: { email, code, newPassword }
+// ============================================================
+
+const resetPassword = asyncHandler(async (req, res) => {
+  const { email, code, newPassword } = req.body;
+
+  if (!email || !code || !newPassword) {
+    res.status(400);
+    throw new Error("Please provide email, code, and newPassword");
+  }
+
+  if (String(newPassword).length < 8) {
+    res.status(400);
+    throw new Error("Password must be at least 8 characters");
+  }
+
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail });
+
+  if (!user) {
+    res.status(400);
+    throw new Error("Invalid email or reset code");
+  }
+
+  if (user.passwordResetPurpose !== "forgot") {
+    res.status(400);
+    throw new Error("No password reset is pending. Request a new code.");
+  }
+
+  if (!user.passwordResetCode || !user.passwordResetExpires) {
+    res.status(400);
+    throw new Error("No password reset is pending. Request a new code.");
+  }
+
+  if (user.passwordResetExpires.getTime() < Date.now()) {
+    clearPasswordResetFields(user);
+    await user.save({ validateBeforeSave: false });
+    res.status(400);
+    throw new Error("Code has expired. Request a new code.");
+  }
+
+  if (String(code).trim() !== String(user.passwordResetCode).trim()) {
+    res.status(400);
+    throw new Error("Invalid reset code");
+  }
+
+  user.password = newPassword; // pre-save hook hashes
+  clearPasswordResetFields(user);
+  await user.save();
+
+  res.json({
+    message: "Password updated successfully. You can sign in now.",
+  });
+});
+
 module.exports = {
   register,
   login,
@@ -523,4 +628,6 @@ module.exports = {
   getMyAddresses,
   saveShippingAddress,
   saveBillingAddress,
+  forgotPassword,
+  resetPassword
 };
